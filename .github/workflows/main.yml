@@ -40,8 +40,8 @@ jobs:
           if [ ! -f "$ZIP_FILE" ]; then
             echo "لم يتم العثور على الملف:"
             echo "$ZIP_FILE"
-            echo "الملفات الموجودة:"
-            find . -maxdepth 2 -type f -print
+            echo "الملفات الموجودة في المستودع:"
+            find . -maxdepth 3 -type f -print
             exit 1
           fi
 
@@ -58,19 +58,21 @@ jobs:
 
           unzip -q "ELMASRY_AI_full_source_v1.zip" -d extracted
 
-          PROJECT_DIR=$(find extracted \
-            -type f \
-            -name "gradlew" \
-            -print \
-            -quit | xargs -r dirname)
+          PROJECT_DIR="$(
+            find extracted \
+              -type f \
+              -name "gradlew" \
+              -print \
+              -quit | xargs -r dirname
+          )"
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "لم يتم العثور على مشروع Android داخل ملف ZIP"
-            find extracted -maxdepth 6 -type f -print
+            echo "لم يتم العثور على gradlew داخل ملف ZIP"
+            find extracted -maxdepth 8 -type f -print
             exit 1
           fi
 
-          echo "تم العثور على المشروع في:"
+          echo "تم العثور على مشروع Android في:"
           echo "$PROJECT_DIR"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
@@ -83,13 +85,39 @@ jobs:
           cache: gradle
 
       - name: إعداد Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: تثبيت أدوات Android
         shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager \
+          set -e
+
+          SDK_ROOT="/usr/local/lib/android/sdk"
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "لم يتم العثور على sdkmanager في المسار المتوقع"
+            find "$SDK_ROOT" -name sdkmanager -type f -print
+            exit 1
+          fi
+
+          echo "إصدار sdkmanager:"
+          "$SDKMANAGER" --version
+
+      - name: تثبيت أدوات Android المطلوبة
+        shell: bash
+        run: |
+          set -e
+
+          SDKMANAGER="/usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager"
+
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+
+          "$SDKMANAGER" \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0"
@@ -98,6 +126,7 @@ jobs:
         shell: bash
         run: |
           set -e
+
           cd "$PROJECT_DIR"
 
           chmod +x gradlew
@@ -110,6 +139,7 @@ jobs:
         shell: bash
         run: |
           set -e
+
           cd "$PROJECT_DIR"
 
           BUILD_TYPE="${{ inputs.build_type }}"
@@ -118,7 +148,8 @@ jobs:
             BUILD_TYPE="assembleRelease"
           fi
 
-          echo "نوع البناء: $BUILD_TYPE"
+          echo "نوع البناء المحدد:"
+          echo "$BUILD_TYPE"
 
           ./gradlew clean "$BUILD_TYPE" \
             --no-daemon \
